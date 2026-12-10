@@ -147,7 +147,7 @@
       "brier_score": 0.1687,
       "ece": 0.1424
     },
-    "roomecho_mlp_v1": {
+    "single_mlp_v1": {
       "label": "Single MLP v1 (8 -> 16 -> 4)",
       "description": "Previous single 2-layer ReLU neural network on 8 raw features",
       "accuracy": 0.9275,
@@ -205,8 +205,8 @@
       "brier_score": 0.1158,
       "ece": 0.0588
     },
-    "clearrow_ensemble": {
-      "label": "ClearRow 5-Model Deep Ensemble (Deployed)",
+    "audra_ensemble": {
+      "label": "Audra 5-Model Deep Ensemble (Deployed)",
       "description": "5x (12 -> 32 -> 16 -> 4) LeakyReLU ensemble with physics interaction features, Adam + cosine LR, and epistemic uncertainty",
       "accuracy": 0.9725,
       "macro_f1": 0.9725,

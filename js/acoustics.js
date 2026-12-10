@@ -1,5 +1,5 @@
 /**
- * RoomEcho — Real Schroeder Backward-Integrated Impulse Response DSP,
+ * Audra — Real Schroeder Backward-Integrated Impulse Response DSP,
  * Sabine Acoustic Remediation Physics, and Trained ANSI S12.60 Softmax ML Classifier
  */
 
@@ -362,7 +362,7 @@ export async function lookupAddressAcoustics(addressQuery) {
   };
 }
 
-export class RoomEchoEngine {
+export class AudraEngine {
   constructor() {
     this.model = null;
     this.ctx = null;

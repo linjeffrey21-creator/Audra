@@ -1,5 +1,5 @@
 {
-  "model": "ClearRow-DeepEnsemble-5x(12-32-16-4)",
+  "model": "Audra-DeepEnsemble-5x(12-32-16-4)",
   "arch": "5-Model Deep Ensemble (12 -> 32 LeakyReLU -> 16 LeakyReLU -> 4 Softmax)",
   "leak": 0.05,
   "seed": 42,

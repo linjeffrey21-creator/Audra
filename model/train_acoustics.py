@@ -1,5 +1,5 @@
 """
-ClearRow — Research-Backed Classroom Acoustics & Speech-Intelligibility Deep Ensemble Benchmark
+Audra — Research-Backed Classroom Acoustics & Speech-Intelligibility Deep Ensemble Benchmark
 Zero external dependencies (pure Python 3, seed=42) for instant judge reproducibility.
 
 Grounded in peer-reviewed acoustics standards:
@@ -13,7 +13,7 @@ Trains and compares 4 models on 2,000 realistic, noisy room acoustic profiles
   1. ANSI RT60 Threshold Baseline (ignores SNR, C50, and 4 kHz consonant masking)
   2. Linear Softmax Classifier (multinomial logistic regression on 8 raw features)
   3. Single 2-Layer MLP (8 -> 16 ReLU -> 4 Softmax, previous v1 architecture)
-  4. ClearRow 5-Model Deep Ensemble (12 physics-engineered features -> 32 -> 16 -> 4 x 5,
+  4. Audra 5-Model Deep Ensemble (12 physics-engineered features -> 32 -> 16 -> 4 x 5,
      Adam optimizer + cosine LR + L2 + temperature calibration + epistemic uncertainty) [Deployed]
 """
 import json
@@ -234,7 +234,7 @@ raw_means, raw_stds = fit_scaler(train_raw)
 X8_train = apply_scaler(train_raw, raw_means, raw_stds)
 X8_test = apply_scaler(test_raw, raw_means, raw_stds)
 
-# Standardize 12 physics-engineered features (for ClearRow Deep Ensemble)
+# Standardize 12 physics-engineered features (for Audra Deep Ensemble)
 train_eng = [expand_features(r) for r in train_raw]
 test_eng = [expand_features(r) for r in test_raw]
 eng_means, eng_stds = fit_scaler(train_eng)
@@ -320,7 +320,7 @@ v1_eval = eval_preds(test_y, v1_preds, v1_probs)
 
 
 # ---------------------------------------------------------------------------
-# 4. DEPLOYED v2 MODEL: ClearRow 5-Model Deep Ensemble (12 -> 32 -> 16 -> 4)
+# 4. DEPLOYED v2 MODEL: Audra 5-Model Deep Ensemble (12 -> 32 -> 16 -> 4)
 #    Trained with mini-batch Adam + Cosine LR decay + L2 weight decay + LeakyReLU
 # ---------------------------------------------------------------------------
 n12 = len(ENGINEERED_FEATURE_NAMES)
@@ -467,7 +467,7 @@ def round_1d(v): return [round(x, 5) for x in v]
 
 # Export deployed 5-model Deep Ensemble weights to model/weights.json
 (MODEL_DIR / "weights.json").write_text(json.dumps({
-    "model": "ClearRow-DeepEnsemble-5x(12-32-16-4)",
+    "model": "Audra-DeepEnsemble-5x(12-32-16-4)",
     "arch": "5-Model Deep Ensemble (12 -> 32 LeakyReLU -> 16 LeakyReLU -> 4 Softmax)",
     "leak": LEAK,
     "seed": SEED,
@@ -506,13 +506,13 @@ def round_1d(v): return [round(x, 5) for x in v]
             "description": "Standardized 8-feature linear classifier with L2 regularization",
             **lin_eval,
         },
-        "roomecho_mlp_v1": {
+        "single_mlp_v1": {
             "label": "Single MLP v1 (8 -> 16 -> 4)",
             "description": "Previous single 2-layer ReLU neural network on 8 raw features",
             **v1_eval,
         },
-        "clearrow_ensemble": {
-            "label": "ClearRow 5-Model Deep Ensemble (Deployed)",
+        "audra_ensemble": {
+            "label": "Audra 5-Model Deep Ensemble (Deployed)",
             "description": "5x (12 -> 32 -> 16 -> 4) LeakyReLU ensemble with physics interaction features, Adam + cosine LR, and epistemic uncertainty",
             **ens_eval,
         },
@@ -534,11 +534,11 @@ def round_1d(v): return [round(x, 5) for x in v]
     ],
 }, indent=2), encoding="utf-8")
 
-print(f"=== CLEARROW RESEARCH ML BENCHMARK (seed={SEED}, {len(train_y)} train / {len(test_y)} held-out test) ===")
+print(f"=== AUDRA RESEARCH ML BENCHMARK (seed={SEED}, {len(train_y)} train / {len(test_y)} held-out test) ===")
 print(f"  1. RT60 Threshold Baseline  : Acc={base_eval['accuracy']:.4f}  Macro-F1={base_eval['macro_f1']:.4f}")
 print(f"  2. Linear Softmax (8 feat)  : Acc={lin_eval['accuracy']:.4f}  Macro-F1={lin_eval['macro_f1']:.4f}  ECE={lin_eval['ece']:.4f}")
 print(f"  3. Single MLP v1 (8->16->4) : Acc={v1_eval['accuracy']:.4f}  Macro-F1={v1_eval['macro_f1']:.4f}  ECE={v1_eval['ece']:.4f}")
-print(f"  4. ClearRow 5x Deep Ensemble: Acc={ens_eval['accuracy']:.4f}  Macro-F1={ens_eval['macro_f1']:.4f}  ECE={ens_eval['ece']:.4f}  Brier={ens_eval['brier_score']:.4f}")
+print(f"  4. Audra 5x Deep Ensemble   : Acc={ens_eval['accuracy']:.4f}  Macro-F1={ens_eval['macro_f1']:.4f}  ECE={ens_eval['ece']:.4f}  Brier={ens_eval['brier_score']:.4f}")
 print(f"     Uncertainty separation   : Correct std={ens_eval['mean_uncertainty_correct']:.4f} vs Error std={ens_eval['mean_uncertainty_error']:.4f}")
 print("  Representative cases:")
 for rc in representative_cases:

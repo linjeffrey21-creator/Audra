@@ -1,4 +1,4 @@
-# ClearRow
+# Audra
 
 **In-browser classroom speech-intelligibility auditor, 5-model acoustic deep ensemble, OpenStreetMap address room modeler, and Sabine acoustic fix planner for hard-of-hearing and neurodivergent students.**
 
@@ -25,7 +25,7 @@ Then open `http://localhost:8096/` in Chrome, Edge, or Firefox:
 
 ## Deploy Anywhere (Zero Config, Zero Secrets)
 
-Because ClearRow is pure HTML/CSS/ES-Module JS with pre-exported JSON ensemble weights (`model/weights.json`), **no environment variables or API keys are required**:
+Because Audra is pure HTML/CSS/ES-Module JS with pre-exported JSON ensemble weights (`model/weights.json`), **no environment variables or API keys are required**:
 
 - **Vercel:** Import this repository into Vercel with Framework Preset `Other` and root directory `.` (`vercel.json` is already included).
 - **Netlify / Cloudflare Pages / GitHub Pages:** Publish the repository root directly—no build step needed.
@@ -48,7 +48,7 @@ python model/train_acoustics.py
 | ANSI `RT60` Threshold Baseline | 85.0% | 0.847 | — | 340 / 400 |
 | Multinomial Softmax (Linear, 8 feat) | 92.3% | 0.922 | 0.1424 | 369 / 400 |
 | Single MLP v1 (`8 -> 16 ReLU -> 4`) | 92.8% | 0.927 | 0.0588 | 371 / 400 |
-| **ClearRow 5-Model Deep Ensemble (`5x 12 -> 32 -> 16 -> 4`, Deployed)** | **97.3%** | **0.973** | **0.0143** | **389 / 400** |
+| **Audra 5-Model Deep Ensemble (`5x 12 -> 32 -> 16 -> 4`, Deployed)** | **97.3%** | **0.973** | **0.0143** | **389 / 400** |
 
 - **Epistemic Uncertainty Guardrail:** Mean ensemble disagreement is **11.9× higher** on errors (`std = 0.1033`) than on correct predictions (`std = 0.0087`), automatically flagging borderline rooms for a 2.2s Farina sweep re-test.
 - **Brier Score:** `0.0399`.

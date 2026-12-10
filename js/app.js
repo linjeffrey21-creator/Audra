@@ -1,6 +1,6 @@
-import { RoomEchoEngine, GRADE_META, TREATMENTS, stiLabel, lookupAddressAcoustics } from './acoustics.js?v=8';
+import { AudraEngine, GRADE_META, TREATMENTS, stiLabel, lookupAddressAcoustics } from './acoustics.js?v=9';
 
-const engine = new RoomEchoEngine();
+const engine = new AudraEngine();
 
 const modelSpec = document.getElementById('modelSpec');
 const liveAnnouncer = document.getElementById('liveAnnouncer');
@@ -167,17 +167,17 @@ function buildMlUI(classes) {
 
 async function loadResearchEval() {
   try {
-    const res = await fetch('model/eval_results.json?v=2');
+    const res = await fetch('model/eval_results.json?v=3');
     if (!res.ok) return;
     const ev = await res.json();
     const tbody = document.querySelector('#modelCompareTable tbody');
-    const order = ['rt60_threshold_baseline', 'linear_softmax', 'roomecho_mlp_v1', 'clearrow_ensemble'];
+    const order = ['rt60_threshold_baseline', 'linear_softmax', 'single_mlp_v1', 'audra_ensemble'];
     tbody.innerHTML = order.map((k) => {
       const m = ev.models[k];
       if (!m) return '';
       const eceCell = typeof m.ece === 'number' ? m.ece.toFixed(4) : '—';
       return `
-        <tr class="${k === 'clearrow_ensemble' ? 'deployed-row' : ''}">
+        <tr class="${k === 'audra_ensemble' ? 'deployed-row' : ''}">
           <td>${m.label}</td>
           <td>${(m.accuracy * 100).toFixed(1)}%</td>
           <td>${m.macro_f1.toFixed(3)}</td>
@@ -187,7 +187,7 @@ async function loadResearchEval() {
       `;
     }).join('');
 
-    const ens = ev.models.clearrow_ensemble;
+    const ens = ev.models.audra_ensemble;
     modelSpec.textContent = `5x Ensemble · ${(ens.accuracy * 100).toFixed(1)}% Acc`;
 
     const cmBody = document.querySelector('#cmTable tbody');
@@ -423,7 +423,7 @@ function recomputeAndRender() {
     : '- No acoustic treatments selected yet';
 
   reportPre.textContent =
-`CLEARROW - ANSI/ASA S12.60-2010 CLASSROOM ACOUSTICS MEMORANDUM
+`AUDRA - ANSI/ASA S12.60-2010 CLASSROOM ACOUSTICS MEMORANDUM
 Date: ${today}
 Source: ${view.sourceLabel} (Est. Volume: ${vol} m³)
 MLP Accessibility Verdict: ${cleanBadge} (${Math.round(view.ml.topConfidence * 100)}% confidence)
@@ -682,7 +682,7 @@ btnSpeak.addEventListener('click', () => {
   if (!activeView || !('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
   const meta = GRADE_META[activeView.ml.topClass];
-  const text = `ClearRow verdict: ${meta.badge}. ${meta.title}. Mid-band RT60 is ${activeView.rt60_mid.toFixed(2)} seconds. Speech Transmission Index is ${activeView.sti.toFixed(2)}, rated ${stiLabel(activeView.sti)}. ${meta.summary}`;
+  const text = `Audra verdict: ${meta.badge}. ${meta.title}. Mid-band RT60 is ${activeView.rt60_mid.toFixed(2)} seconds. Speech Transmission Index is ${activeView.sti.toFixed(2)}, rated ${stiLabel(activeView.sti)}. ${meta.summary}`;
   const u = new SpeechSynthesisUtterance(text);
   u.rate = 0.96;
   window.speechSynthesis.speak(u);
