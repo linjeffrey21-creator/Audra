@@ -1,0 +1,360 @@
+{
+  "seed": 42,
+  "train_samples": 1600,
+  "test_samples": 400,
+  "classes": [
+    "ansi_pass",
+    "borderline_fatigue",
+    "fail_consonant_masking",
+    "critical_echo_chamber"
+  ],
+  "raw_features": [
+    "rt60_low",
+    "rt60_mid",
+    "rt60_high",
+    "edt",
+    "c50_db",
+    "d50_pct",
+    "noise_db",
+    "sti"
+  ],
+  "features": [
+    "rt60_low",
+    "rt60_mid",
+    "rt60_high",
+    "edt",
+    "c50_db",
+    "d50_pct",
+    "noise_db",
+    "sti",
+    "bass_ratio",
+    "treble_ratio",
+    "snr_margin",
+    "edt_rt_ratio"
+  ],
+  "models": {
+    "rt60_threshold_baseline": {
+      "label": "ANSI RT60 Threshold Baseline",
+      "description": "Single-metric rule (RT60 <= 0.60s) ignoring ambient noise, STI, and 4 kHz consonant decay",
+      "accuracy": 0.85,
+      "macro_f1": 0.8474,
+      "correct": 340,
+      "total": 400,
+      "per_class": {
+        "ansi_pass": {
+          "precision": 0.7279,
+          "recall": 0.99,
+          "f1": 0.839
+        },
+        "borderline_fatigue": {
+          "precision": 0.84,
+          "recall": 0.63,
+          "f1": 0.72
+        },
+        "fail_consonant_masking": {
+          "precision": 0.9053,
+          "recall": 0.86,
+          "f1": 0.8821
+        },
+        "critical_echo_chamber": {
+          "precision": 0.9787,
+          "recall": 0.92,
+          "f1": 0.9485
+        }
+      },
+      "confusion_matrix": [
+        [
+          99,
+          1,
+          0,
+          0
+        ],
+        [
+          36,
+          63,
+          1,
+          0
+        ],
+        [
+          1,
+          11,
+          86,
+          2
+        ],
+        [
+          0,
+          0,
+          8,
+          92
+        ]
+      ]
+    },
+    "linear_softmax": {
+      "label": "Multinomial Softmax (Linear, 8 feat)",
+      "description": "Standardized 8-feature linear classifier with L2 regularization",
+      "accuracy": 0.9225,
+      "macro_f1": 0.9223,
+      "correct": 369,
+      "total": 400,
+      "per_class": {
+        "ansi_pass": {
+          "precision": 0.8889,
+          "recall": 0.96,
+          "f1": 0.9231
+        },
+        "borderline_fatigue": {
+          "precision": 0.9239,
+          "recall": 0.85,
+          "f1": 0.8854
+        },
+        "fail_consonant_masking": {
+          "precision": 0.8972,
+          "recall": 0.96,
+          "f1": 0.9275
+        },
+        "critical_echo_chamber": {
+          "precision": 0.9892,
+          "recall": 0.92,
+          "f1": 0.9534
+        }
+      },
+      "confusion_matrix": [
+        [
+          96,
+          4,
+          0,
+          0
+        ],
+        [
+          12,
+          85,
+          3,
+          0
+        ],
+        [
+          0,
+          3,
+          96,
+          1
+        ],
+        [
+          0,
+          0,
+          8,
+          92
+        ]
+      ],
+      "brier_score": 0.1687,
+      "ece": 0.1424
+    },
+    "roomecho_mlp_v1": {
+      "label": "Single MLP v1 (8 -> 16 -> 4)",
+      "description": "Previous single 2-layer ReLU neural network on 8 raw features",
+      "accuracy": 0.9275,
+      "macro_f1": 0.9275,
+      "correct": 371,
+      "total": 400,
+      "per_class": {
+        "ansi_pass": {
+          "precision": 0.9245,
+          "recall": 0.98,
+          "f1": 0.9515
+        },
+        "borderline_fatigue": {
+          "precision": 0.9175,
+          "recall": 0.89,
+          "f1": 0.9036
+        },
+        "fail_consonant_masking": {
+          "precision": 0.8932,
+          "recall": 0.92,
+          "f1": 0.9064
+        },
+        "critical_echo_chamber": {
+          "precision": 0.9787,
+          "recall": 0.92,
+          "f1": 0.9485
+        }
+      },
+      "confusion_matrix": [
+        [
+          98,
+          2,
+          0,
+          0
+        ],
+        [
+          8,
+          89,
+          3,
+          0
+        ],
+        [
+          0,
+          6,
+          92,
+          2
+        ],
+        [
+          0,
+          0,
+          8,
+          92
+        ]
+      ],
+      "brier_score": 0.1158,
+      "ece": 0.0588
+    },
+    "clearrow_ensemble": {
+      "label": "ClearRow 5-Model Deep Ensemble (Deployed)",
+      "description": "5x (12 -> 32 -> 16 -> 4) LeakyReLU ensemble with physics interaction features, Adam + cosine LR, and epistemic uncertainty",
+      "accuracy": 0.9725,
+      "macro_f1": 0.9725,
+      "correct": 389,
+      "total": 400,
+      "per_class": {
+        "ansi_pass": {
+          "precision": 0.97,
+          "recall": 0.97,
+          "f1": 0.97
+        },
+        "borderline_fatigue": {
+          "precision": 0.9505,
+          "recall": 0.96,
+          "f1": 0.9552
+        },
+        "fail_consonant_masking": {
+          "precision": 0.9798,
+          "recall": 0.97,
+          "f1": 0.9749
+        },
+        "critical_echo_chamber": {
+          "precision": 0.99,
+          "recall": 0.99,
+          "f1": 0.99
+        }
+      },
+      "confusion_matrix": [
+        [
+          97,
+          3,
+          0,
+          0
+        ],
+        [
+          3,
+          96,
+          1,
+          0
+        ],
+        [
+          0,
+          2,
+          97,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          99
+        ]
+      ],
+      "brier_score": 0.0399,
+      "ece": 0.0143,
+      "mean_uncertainty_correct": 0.0087,
+      "mean_uncertainty_error": 0.1033
+    }
+  },
+  "representative_cases": [
+    {
+      "name": "Quiet Treated Seminar",
+      "input": {
+        "rt60_mid": 0.42,
+        "rt60_high": 0.37,
+        "c50_db": 8.6,
+        "noise_db": 31.0,
+        "sti": 0.77
+      },
+      "expected": "ansi_pass",
+      "predicted": "ansi_pass",
+      "confidence": 1.0,
+      "ensemble_std": 0.0,
+      "correct": true
+    },
+    {
+      "name": "Low-RT60 Room Ruined by Loud HVAC",
+      "input": {
+        "rt60_mid": 0.5,
+        "rt60_high": 0.46,
+        "c50_db": 6.2,
+        "noise_db": 51.5,
+        "sti": 0.56
+      },
+      "expected": "borderline_fatigue",
+      "predicted": "borderline_fatigue",
+      "confidence": 0.9996,
+      "ensemble_std": 0.0004,
+      "correct": true
+    },
+    {
+      "name": "Tiled Concrete Classroom",
+      "input": {
+        "rt60_mid": 1.24,
+        "rt60_high": 1.09,
+        "c50_db": -1.6,
+        "noise_db": 44.0,
+        "sti": 0.47
+      },
+      "expected": "fail_consonant_masking",
+      "predicted": "fail_consonant_masking",
+      "confidence": 1.0,
+      "ensemble_std": 0.0,
+      "correct": true
+    },
+    {
+      "name": "School Cafeteria Echo Chamber",
+      "input": {
+        "rt60_mid": 2.18,
+        "rt60_high": 1.92,
+        "c50_db": -5.2,
+        "noise_db": 56.0,
+        "sti": 0.31
+      },
+      "expected": "critical_echo_chamber",
+      "predicted": "critical_echo_chamber",
+      "confidence": 1.0,
+      "ensemble_std": 0.0,
+      "correct": true
+    },
+    {
+      "name": "Boundary Edge Case (4 kHz Consonant Smear)",
+      "input": {
+        "rt60_mid": 0.59,
+        "rt60_high": 0.62,
+        "c50_db": 4.7,
+        "noise_db": 41.5,
+        "sti": 0.67
+      },
+      "expected": "borderline_fatigue",
+      "predicted": "borderline_fatigue",
+      "confidence": 0.8507,
+      "ensemble_std": 0.0757,
+      "correct": true
+    }
+  ],
+  "failure_modes": [
+    {
+      "title": "Non-impulse ambient sounds (speech, burps, coughs, HVAC thumps)",
+      "mitigation": "Physics-based Handclap Transient Validator checks Crest Factor (>= 3.0), Zero-Crossing Rate (>= 0.045), and High-Frequency Slope Energy (>= 0.10) before accepting any mic capture."
+    },
+    {
+      "title": "Boundary jitter near ANSI cutoff (RT60 ~ 0.58-0.62s or Noise ~ 41-43 dBA)",
+      "mitigation": "5-model ensemble disagreement (std > 0.075 or confidence < 75%) triggers an explicit 'Uncertain Boundary \u2014 Re-test with 2.2s Farina Sweep' guardrail instead of overconfident guessing."
+    },
+    {
+      "title": "Consumer laptop mic frequency roll-off & speaker clipping",
+      "mitigation": "2.2s Farina Exponential Sine Sweep + inverse-filter FFT deconvolution gains +25 dB SNR over handclaps, and Lundeby noise-floor knee truncation prevents flat noise tails from inflating RT60."
+    }
+  ]
+}
