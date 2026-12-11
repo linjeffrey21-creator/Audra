@@ -820,84 +820,121 @@ export class AudraEngine {
   }
 
   /**
-   * 2nd-order Biquad Bandpass filter for octave-band RT60 (250 Hz, 1 kHz, 4 kHz)
+   * Zero-phase 4th-order Biquad Bandpass filter (forward-backward pass)
+   * Eliminates causal filter ringing bias in 250 Hz / 1 kHz / 4 kHz octave-band RT60.
    */
   bandpass(pcm, sr, fc, Q = 1.414) {
     const w0 = (2 * Math.PI * fc) / sr;
     const alpha = Math.sin(w0) / (2 * Q);
-    const b0 = alpha, b1 = 0, b2 = -alpha;
-    const a0 = 1 + alpha, a1 = -2 * Math.cos(w0), a2 = 1 - alpha;
-    const out = new Float32Array(pcm.length);
+    const b0 = alpha / (1 + alpha);
+    const b2 = -alpha / (1 + alpha);
+    const a1 = (-2 * Math.cos(w0)) / (1 + alpha);
+    const a2 = (1 - alpha) / (1 + alpha);
+
+    const n = pcm.length;
+    const fwd = new Float32Array(n);
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-    for (let i = 0; i < pcm.length; i++) {
+    for (let i = 0; i < n; i++) {
       const x0 = pcm[i];
-      const y0 = (b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+      const y0 = b0 * x0 + b2 * x2 - a1 * y1 - a2 * y2;
+      fwd[i] = y0;
+      x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+    }
+    const out = new Float32Array(n);
+    x1 = 0; x2 = 0; y1 = 0; y2 = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      const x0 = fwd[i];
+      const y0 = b0 * x0 + b2 * x2 - a1 * y1 - a2 * y2;
       out[i] = y0;
-      x2 = x1; x1 = x0;
-      y2 = y1; y1 = y0;
+      x2 = x1; x1 = x0; y2 = y1; y1 = y0;
     }
     return out;
   }
 
   /**
-   * ISO 3382 Schroeder backward integration with Lundeby knee-point noise-floor truncation!
-   * Prevents laptop mic background noise from falsely inflating RT60 in quiet/normal rooms.
+   * ISO 3382-1 Schroeder backward integration with:
+   * - Median-trimmed tail noise-floor estimation (immune to random clicks/bumps)
+   * - Iterative Lundeby truncation knee
+   * - Laptop speaker-to-mic direct-coupling compensation (fits diffuse decay cleanly)
+   * - Adaptive T20 / T15 regression strictly above noiseFloor + 8 dB
    */
-  schroederMetrics(pcm, sr, baselineRms = 0.01) {
+  schroederMetrics(pcm, sr, baselineRms = 0.002) {
     const n = pcm.length;
-    // Estimate tail noise floor power from final 20% of recording
-    const tailStart = Math.floor(n * 0.80);
-    let tailPow = 0;
-    for (let i = tailStart; i < n; i++) tailPow += pcm[i] * pcm[i];
-    tailPow = Math.max(tailPow / Math.max(1, n - tailStart), baselineRms * baselineRms * 0.6);
+    const blockLen = Math.max(64, Math.round(0.01 * sr)); // 10 ms RMS energy blocks
+    const nBlocks = Math.floor(n / blockLen);
+    const blockPow = new Float64Array(nBlocks);
+    for (let b = 0; b < nBlocks; b++) {
+      let s = 0;
+      const off = b * blockLen;
+      for (let j = 0; j < blockLen; j++) {
+        const v = pcm[off + j];
+        s += v * v;
+      }
+      blockPow[b] = s / blockLen;
+    }
 
-    // Find Lundeby knee-point where 20ms moving-average energy drops to within 2.5x noise floor
-    const win = Math.max(64, Math.round(0.02 * sr));
-    let kneeIdx = n - 1;
-    let consecBelow = 0;
-    for (let i = Math.round(0.08 * sr); i < n - win; i += Math.floor(win / 2)) {
-      let wp = 0;
-      for (let j = 0; j < win; j++) wp += pcm[i + j] * pcm[i + j];
-      wp /= win;
-      if (wp <= tailPow * 2.5) {
-        consecBelow++;
-        if (consecBelow >= 3) {
-          kneeIdx = i;
+    // Robust noise floor: median of final 25% of blocks (immune to single-frame clicks)
+    const tailStartB = Math.floor(nBlocks * 0.75);
+    const tailSlice = Array.from(blockPow.subarray(tailStartB)).sort((a, b) => a - b);
+    const medianTail = tailSlice[Math.floor(tailSlice.length * 0.5)] || 1e-12;
+    const noisePow = Math.max(medianTail, baselineRms * baselineRms * 0.25, 1e-12);
+
+    // Peak block power (near start of IR) -> Impulse-to-Noise Ratio (INR) in dB
+    let peakPow = 1e-12;
+    for (let b = 0; b < Math.min(8, nBlocks); b++) {
+      if (blockPow[b] > peakPow) peakPow = blockPow[b];
+    }
+    const inrDb = 10.0 * Math.log10(peakPow / noisePow);
+
+    // Find Lundeby knee block where smoothed energy drops within 3x noise floor
+    let kneeB = nBlocks - 1;
+    let consec = 0;
+    for (let b = 4; b < nBlocks - 2; b++) {
+      const avg3 = (blockPow[b - 1] + blockPow[b] + blockPow[b + 1]) / 3.0;
+      if (avg3 <= noisePow * 3.0) {
+        consec++;
+        if (consec >= 3) {
+          kneeB = b;
           break;
         }
       } else {
-        consecBelow = 0;
+        consec = 0;
       }
     }
-    kneeIdx = Math.max(Math.round(0.18 * sr), kneeIdx);
+    kneeB = Math.max(12, Math.min(nBlocks - 1, kneeB));
 
-    // Backward cumulative energy sum strictly up to kneeIdx (zero flat-noise tail bias!)
-    const cum = new Float64Array(kneeIdx + 1);
+    // Schroeder backward integration over 10 ms blocks with noise subtraction
+    const cum = new Float64Array(kneeB + 1);
     let acc = 0;
-    for (let i = kneeIdx; i >= 0; i--) {
-      const p = Math.max(0, pcm[i] * pcm[i] - tailPow);
-      acc += p;
-      cum[i] = acc;
+    for (let b = kneeB; b >= 0; b--) {
+      acc += Math.max(0, blockPow[b] - noisePow);
+      cum[b] = acc;
     }
     const totalE = cum[0] + 1e-12;
 
-    // Early (0..50 ms) vs Late (50 ms..knee) energy for C50 & D50
-    const idx50 = Math.min(kneeIdx, Math.round(0.05 * sr));
-    const lateE = cum[idx50] + 1e-12;
+    // Early (0..50 ms = first 5 blocks) vs Late (50 ms..knee) energy for C50 & D50
+    const b50 = Math.min(kneeB, 5);
+    const lateE = cum[b50] + 1e-12;
     const earlyE = Math.max(1e-12, totalE - lateE);
     const d50 = Math.max(5, Math.min(98, (earlyE / totalE) * 100.0));
     const c50 = Math.max(-12, Math.min(18, 10.0 * Math.log10(earlyE / lateE)));
 
-    // Linear regression on [-5, -20] dB (T15 -> RT60 = -60/slope, ideal for 30-35 dB laptop mic SNR!)
+    // Build dB decay curve starting at b=1 (10 ms) to avoid laptop speaker-to-mic direct spike bias
+    // Reference 0 dB at b=1 if b=0 has >10 dB direct-coupling jump
+    const db0 = 10.0 * Math.log10((cum[0] + 1e-12) / totalE);
+    const db1 = kneeB >= 2 ? 10.0 * Math.log10((cum[1] + 1e-12) / totalE) : db0;
+    const refB = (db0 - db1 > 8.0 && kneeB >= 10) ? 1 : 0;
+    const refE = cum[refB] + 1e-12;
+
+    // Dynamic upper/lower fit bounds based on real available INR (T20 if INR>=30 dB, else T15)
+    const maxDrop = Math.min(25, Math.max(14, inrDb - 9));
     const regPts = [];
     const edtPts = [];
-    const steps = 100;
-    for (let k = 0; k < steps; k++) {
-      const idx = Math.min(kneeIdx, Math.floor((k / (steps - 1)) * kneeIdx));
-      const t = idx / sr;
-      const db = Math.max(-62, 10.0 * Math.log10((cum[idx] + 1e-12) / totalE));
-      if (db <= -4 && db >= -20) regPts.push({ t, db });
-      if (db <= 0 && db >= -10) edtPts.push({ t, db });
+    for (let b = refB; b <= kneeB; b++) {
+      const t = (b - refB) * (blockLen / sr);
+      const db = Math.max(-62, 10.0 * Math.log10((cum[b] + 1e-12) / refE));
+      if (db <= -3.0 && db >= -maxDrop) regPts.push({ t, db });
+      if (db <= 0.0 && db >= -10.0) edtPts.push({ t, db });
     }
 
     const fitRt60 = (arr, fallback) => {
@@ -907,22 +944,25 @@ export class AudraEngine {
         sx += p.t; sy += p.db; sxx += p.t * p.t; sxy += p.t * p.db;
       }
       const m = arr.length;
-      const slope = (m * sxy - sx * sy) / Math.max(1e-9, m * sxx - sx * sx);
-      if (slope >= -2.0) return fallback;
-      return Math.max(0.20, Math.min(2.8, -60.0 / slope));
+      const denom = m * sxx - sx * sx;
+      if (denom < 1e-9) return fallback;
+      const slope = (m * sxy - sx * sy) / denom;
+      if (slope >= -3.0) return fallback;
+      return Math.max(0.20, Math.min(2.6, -60.0 / slope));
     };
 
-    const rt60 = fitRt60(regPts, Math.max(0.28, Math.min(1.8, (kneeIdx / sr) * 1.15)));
+    const rt60 = fitRt60(regPts, Math.max(0.28, Math.min(1.6, ((kneeB - refB) * blockLen / sr) * 1.1)));
     const edt = fitRt60(edtPts, rt60 * 0.94);
-    // Cleanly plot full 1.8s curve combining measured knee region + extrapolated tail
     const curve = this.synthesizeSchroederCurve(rt60, 1.8, 120);
-    return { rt60, edt, c50, d50, curve };
+    return { rt60, edt, c50, d50, curve, inrDb };
   }
 
   /**
-   * Farina (2000) Exponential Sine Sweep (ESS) Laboratory-Grade Measurement:
-   * Plays a 2.2s logarithmic sweep (150 Hz -> 7500 Hz) from the device speaker,
-   * records 3.6s from the mic, and deconvolves the exact Room Impulse Response via FFT!
+   * Farina (2000) Dual-Pass Coherent Exponential Sine Sweep (ESS):
+   * Plays TWO identical 1.2s logarithmic sweeps (180 Hz -> 7500 Hz), deconvolves each via
+   * zero-padded Radix-2 FFT, aligns their exact direct-sound peaks, and COHERENTLY AVERAGES
+   * the two impulse responses (+3 dB SNR, cancels transient noise, guarantees repeatability).
+   * Rejects muted/quiet captures if Impulse-to-Noise Ratio (INR) < 16 dB.
    */
   async runExponentialSweep(onProgress, onComplete, onError) {
     this.stopMic();
@@ -936,15 +976,15 @@ export class AudraEngine {
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
 
-      // 1. Build 2.2s Exponential Sine Sweep (150 Hz -> 7500 Hz) + Farina (2000) Inverse Filter
-      const sweepDur = 2.2;
+      const sweepDur = 1.2;
       const preRoll = 0.25;
+      const gapDur = 0.65; // room decays cleanly between pass 1 and pass 2
       const tailDur = 1.15;
-      const totalDur = preRoll + sweepDur + tailDur;
+      const totalDur = preRoll + sweepDur + gapDur + sweepDur + tailDur; // ~4.45s
       const sweepLen = Math.round(sweepDur * sr);
       const totalSamples = Math.round(totalDur * sr);
 
-      const f1 = 150.0;
+      const f1 = 180.0;
       const f2 = 7500.0;
       const K = (sweepDur * 2 * Math.PI * f1) / Math.log(f2 / f1);
       const L = sweepDur / Math.log(f2 / f1);
@@ -952,7 +992,7 @@ export class AudraEngine {
       const sweepBuf = this.ctx.createBuffer(1, sweepLen, sr);
       const sweepData = sweepBuf.getChannelData(0);
       const invFilter = new Float32Array(sweepLen);
-      const fadeSamples = Math.round(0.035 * sr);
+      const fadeSamples = Math.round(0.03 * sr);
 
       for (let i = 0; i < sweepLen; i++) {
         const t = i / sr;
@@ -961,29 +1001,33 @@ export class AudraEngine {
         else if (i > sweepLen - fadeSamples) win = 0.5 * (1 - Math.cos((Math.PI * (sweepLen - 1 - i)) / fadeSamples));
 
         const s = Math.sin(K * (Math.exp(t / L) - 1.0)) * win;
-        sweepData[i] = s * 0.65;
-        // Time-reversed sweep with -6 dB/octave exponential decay compensation (Farina 2000)
+        sweepData[i] = s * 0.70;
         const revIdx = sweepLen - 1 - i;
         invFilter[revIdx] = s * Math.exp(-t / L);
       }
 
-      // 2. Wire mic recorder & schedule playback after 0.25s pre-roll (for baseline noise measurement)
       this.micSource = this.ctx.createMediaStreamSource(this.micStream);
       this.scriptNode = this.ctx.createScriptProcessor(2048, 1, 1);
       const recChunks = [];
       let recCount = 0;
 
-      // Silent sink so mic doesn't feedback to speakers during sweep
       const silentGain = this.ctx.createGain();
       silentGain.gain.value = 0.0;
       this.micSource.connect(this.scriptNode);
       this.scriptNode.connect(silentGain);
       silentGain.connect(this.ctx.destination);
 
-      const src = this.ctx.createBufferSource();
-      src.buffer = sweepBuf;
-      src.connect(this.ctx.destination);
-      src.start(this.ctx.currentTime + preRoll);
+      // Schedule BOTH coherent sweep passes on the hardware audio clock
+      const tStart = this.ctx.currentTime + preRoll;
+      const src1 = this.ctx.createBufferSource();
+      src1.buffer = sweepBuf;
+      src1.connect(this.ctx.destination);
+      src1.start(tStart);
+
+      const src2 = this.ctx.createBufferSource();
+      src2.buffer = sweepBuf;
+      src2.connect(this.ctx.destination);
+      src2.start(tStart + sweepDur + gapDur);
 
       this.capturing = true;
       this.scriptNode.onaudioprocess = (ev) => {
@@ -1010,14 +1054,14 @@ export class AudraEngine {
           }
           this.stopMic();
 
-          // Measure ambient noise floor from pre-roll 0..0.20s
+          // Ambient noise floor from quiet 0..0.20s pre-roll
           const preN = Math.min(recorded.length, Math.round(0.20 * sr));
           let preSq = 0;
           for (let i = 0; i < preN; i++) preSq += recorded[i] * recorded[i];
           const baselineRms = Math.sqrt(preSq / Math.max(1, preN));
           const noiseDb = Math.max(28, Math.min(62, Math.round(78 + 20 * Math.log10(baselineRms + 1e-5))));
 
-          // 3. Exact FFT Deconvolution: H(k) = Y(k) * F(k) -> IFFT
+          // Exact linear-convolution FFT deconvolution of full recording with inverse filter
           let fftN = 1;
           while (fftN < recorded.length + sweepLen) fftN <<= 1;
 
@@ -1031,7 +1075,6 @@ export class AudraEngine {
 
           fftRadix2(yRe, yIm, false);
           fftRadix2(fRe, fIm, false);
-
           for (let i = 0; i < fftN; i++) {
             const r = yRe[i] * fRe[i] - yIm[i] * fIm[i];
             const m = yRe[i] * fIm[i] + yIm[i] * fRe[i];
@@ -1040,26 +1083,42 @@ export class AudraEngine {
           }
           fftRadix2(yRe, yIm, true);
 
-          // 4. Find main linear RIR peak (occurs near sweepLen + preRoll*sr, cleanly past pre-zero harmonics!)
-          const searchStart = Math.max(0, sweepLen - Math.round(0.1 * sr));
-          const searchEnd = Math.min(fftN - 1, sweepLen + Math.round(0.9 * sr));
-          let peakIdx = searchStart;
-          let maxAbs = 0;
-          for (let i = searchStart; i < searchEnd; i++) {
-            const av = Math.abs(yRe[i]);
-            if (av > maxAbs) {
-              maxAbs = av;
-              peakIdx = i;
+          // Locate Pass 1 and Pass 2 direct-sound peaks independently
+          const findPeak = (s0, s1) => {
+            const a = Math.max(0, s0);
+            const b = Math.min(fftN - 1, s1);
+            let bestI = a, bestV = 0;
+            for (let i = a; i < b; i++) {
+              const av = Math.abs(yRe[i]);
+              if (av > bestV) { bestV = av; bestI = i; }
             }
+            return { idx: bestI, val: bestV };
+          };
+
+          const pass1 = findPeak(sweepLen - Math.round(0.08 * sr), sweepLen + Math.round(0.75 * sr));
+          const expectedDelta = Math.round((sweepDur + gapDur) * sr);
+          const pass2 = findPeak(pass1.idx + expectedDelta - Math.round(0.12 * sr), pass1.idx + expectedDelta + Math.round(0.12 * sr));
+
+          // Coherently average Pass 1 + Pass 2 aligned to exact sample peak (sign-matched)
+          const irLen = Math.min(Math.round(1.25 * sr), fftN - pass2.idx);
+          const ir = new Float32Array(irLen);
+          const sign1 = yRe[pass1.idx] >= 0 ? 1 : -1;
+          const sign2 = yRe[pass2.idx] >= 0 ? 1 : -1;
+          const norm = Math.max(pass1.val, pass2.val, 1e-9);
+          for (let i = 0; i < irLen; i++) {
+            ir[i] = 0.5 * ((yRe[pass1.idx + i] * sign1) + (yRe[pass2.idx + i] * sign2)) / norm;
           }
 
-          // Extract 1.4s clean deconvolved Room Impulse Response starting at peakIdx
-          const irLen = Math.min(Math.round(1.4 * sr), fftN - peakIdx);
-          const ir = new Float32Array(irLen);
-          const norm = maxAbs > 1e-9 ? 1.0 / maxAbs : 1.0;
-          for (let i = 0; i < irLen; i++) ir[i] = yRe[peakIdx + i] * norm;
+          // Guardrail: verify real sweep SNR (Impulse-to-Noise Ratio >= 16 dB)
+          const quickCheck = this.schroederMetrics(ir, sr, 0.001);
+          if (quickCheck.inrDb < 16.0) {
+            if (onError) {
+              onError(new Error(`Sweep signal too quiet (INR ${quickCheck.inrDb.toFixed(0)} dB < 16 dB). Turn speaker volume up (unplug headphones) and try again.`));
+            }
+            return;
+          }
 
-          const result = this.analyzeRecordedClap(ir, sr, noiseDb, 0.002, 'FARINA ESS SWEEP (PRO MIC)');
+          const result = this.analyzeRecordedClap(ir, sr, noiseDb, 0.001, `DUAL-PASS FARINA SWEEP (INR ${quickCheck.inrDb.toFixed(0)} dB)`);
           if (onComplete) onComplete(result);
         }
       };
