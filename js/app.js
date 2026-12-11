@@ -1,4 +1,4 @@
-import { AudraEngine, GRADE_META, TREATMENTS, stiLabel, lookupAddressAcoustics } from './acoustics.js?v=10';
+import { AudraEngine, GRADE_META, TREATMENTS, stiLabel, lookupAddressAcoustics } from './acoustics.js?v=11';
 
 const engine = new AudraEngine();
 
@@ -11,6 +11,10 @@ const sidebarMasteryNote = document.getElementById('sidebarMasteryNote');
 
 const btnSweep = document.getElementById('btnSweep');
 const sweepLabel = document.getElementById('sweepLabel');
+const sweepWarning = document.getElementById('sweepWarning');
+const sweepAcknowledged = document.getElementById('sweepAcknowledged');
+const confirmSweep = document.getElementById('confirmSweep');
+let sweepRequested = false;
 const btnClap = document.getElementById('btnClap');
 const clapLabel = document.getElementById('clapLabel');
 const clapStatus = document.getElementById('clapStatus');
@@ -117,7 +121,7 @@ function buildTreatmentsUI() {
   treatmentList.innerHTML = TREATMENTS.map((t) => `
     <div class="product-card" data-card="${t.id}">
       <input type="checkbox" id="tr-${t.id}" data-tid="${t.id}" aria-label="Apply ${t.name}" />
-      <img class="product-photo" src="${t.img}" alt="${t.name}" width="90" height="90" loading="lazy" />
+      ${t.img ? `<img class="product-photo" src="${t.img}" alt="${t.name}" width="90" height="90" loading="lazy" />` : `<div class="product-schematic" aria-label="Treatment diagram, not a product photograph"><svg viewBox="0 0 90 90" aria-hidden="true"><rect x="15" y="15" width="60" height="55" rx="2" fill="#e1e8ef" stroke="#344c67" stroke-width="2"/>${t.id === 'max_wall' ? '<path d="M25 70v10m40-10v10M20 80h12m26 0h12" stroke="#344c67" stroke-width="3"/>' : '<path d="M23 23v39m11-39v39m11-39v39m11-39v39m11-39v39" stroke="#8197ac" stroke-width="5"/>'}</svg></div>`}
       <div class="product-body">
         <label class="product-top" for="tr-${t.id}">
           <span>${t.name}</span>
@@ -129,6 +133,7 @@ function buildTreatmentsUI() {
           <span class="brand-tag">${t.brand}</span>
           <a class="product-link" href="${t.url}" target="_blank" rel="noopener noreferrer">View Product &rarr;</a>
         </div>
+        ${t.basis ? `<details class="product-evidence"><summary>Modeled amount &amp; data</summary><p>${t.basis}</p><a href="${t.source}" target="_blank" rel="noopener noreferrer">Manufacturer absorption data ↗</a></details>` : ''}
       </div>
     </div>
   `).join('');
@@ -369,7 +374,8 @@ function recomputeAndRender() {
   fixBaseRt.textContent = `${baseMeasurement.rt60_mid.toFixed(2)} s`;
   fixNewRt.textContent = `${view.rt60_mid.toFixed(2)} s`;
   fixNewSti.textContent = `${view.sti.toFixed(2)} (${stiLabel(view.sti)})`;
-  fixCostTag.textContent = `$${view.totalCost}`;
+  const budgetText = `$${view.totalCost}${view.unpricedCount ? ` + ${view.unpricedCount} quote${view.unpricedCount > 1 ? 's' : ''}` : ''}`;
+  fixCostTag.textContent = budgetText;
 
   if (view.appliedTreatments.length === 0) {
     fixSummary.textContent = `Baseline Room: RT60 ${baseMeasurement.rt60_mid.toFixed(2)} s, STI ${baseMeasurement.sti.toFixed(2)} (${stiLabel(baseMeasurement.sti)}). Select treatments below to simulate Sabine absorption.`;
@@ -390,7 +396,7 @@ function recomputeAndRender() {
   if (mlGuardrail) {
     if (view.ml.isBorderline) {
       mlGuardrail.hidden = false;
-      mlGuardrail.textContent = `Boundary Uncertainty Alert (${view.ml.agreeCount}/${view.ml.memberCount} models agree, ±${(view.ml.ensembleStd * 100).toFixed(1)}% std): This room sits near an ANSI cutoff. Run a 2.2s Farina sweep to confirm.`;
+      mlGuardrail.textContent = `Boundary Uncertainty Alert (${view.ml.agreeCount}/${view.ml.memberCount} models agree, ±${(view.ml.ensembleStd * 100).toFixed(1)}% std): This room sits near an ANSI cutoff. Re-test with a quiet sweep.`;
     } else {
       mlGuardrail.hidden = true;
     }
@@ -436,7 +442,7 @@ MEASURED / SIMULATED ACOUSTIC PARAMETERS
 - Definition (D50):         ${Math.round(view.d50_pct)}% early speech energy
 - Background Noise Floor:   ${Math.round(view.noise_db)} dBA
 
-RECOMMENDED SABINE ABSORPTION PLAN (Est. Budget: $${view.totalCost})
+RECOMMENDED SABINE ABSORPTION PLAN (Priced subtotal: ${budgetText})
 ${fixesText}
 
 CLINICAL & ACCESSIBILITY FINDING
@@ -450,10 +456,11 @@ function loadPreset(presetId) {
   if (presetId === 'custom' || presetId === 'live') return;
   engine.stopMic();
   btnSweep.classList.remove('armed');
-  sweepLabel.textContent = 'Measure My Room (2.2s Sweep)';
+  sweepRequested = false;
+  sweepLabel.textContent = 'Measure My Room';
   btnClap.classList.remove('armed');
   clapLabel.textContent = 'No speakers? Use 1-clap test instead';
-  clapStatus.textContent = 'Click Measure My Room to run a 2.2 s Farina sine sweep from your speakers, or enter your address on the left.';
+  clapStatus.textContent = 'Choose Measure My Room for two quiet sweeps, or explore an example room without sound.';
   vuBar.style.width = '0%';
 
   customRoomPanel.setAttribute('hidden', '');
@@ -473,8 +480,9 @@ function loadPreset(presetId) {
 
 function loadCustomRoom(resetFixes = false) {
   engine.stopMic();
+  sweepRequested = false;
   btnSweep.classList.remove('armed');
-  sweepLabel.textContent = 'Measure My Room (2.2s Sweep)';
+  sweepLabel.textContent = 'Measure My Room';
   btnClap.classList.remove('armed');
   clapLabel.textContent = 'No speakers? Use 1-clap test instead';
   vuBar.style.width = '0%';
@@ -564,20 +572,41 @@ addrInput.addEventListener('keydown', (e) => {
   }
 });
 
+function cancelSweep() {
+  sweepRequested = false;
+  engine.stopMic();
+  btnSweep.classList.remove('armed');
+  sweepLabel.textContent = 'Measure My Room';
+  clapStatus.textContent = 'Sound test stopped. Ready when you are.';
+  vuBar.style.width = '0%';
+}
+
+sweepAcknowledged.addEventListener('change', () => {
+  confirmSweep.disabled = !sweepAcknowledged.checked;
+});
+sweepWarning.addEventListener('close', () => {
+  if (sweepWarning.returnValue === 'start' && sweepAcknowledged.checked) startQuietSweep();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && sweepRequested) cancelSweep();
+});
 btnSweep.addEventListener('click', () => {
-  if (engine.capturing || engine.armed) {
-    engine.stopMic();
-    btnSweep.classList.remove('armed');
-    sweepLabel.textContent = 'Run Acoustic Sweep (Pro)';
-    clapStatus.textContent = 'Sweep cancelled. Ready to measure.';
-    vuBar.style.width = '0%';
+  if (sweepRequested || engine.capturing || engine.armed) {
+    cancelSweep();
     return;
   }
+  sweepWarning.returnValue = '';
+  sweepAcknowledged.checked = false;
+  confirmSweep.disabled = true;
+  sweepWarning.showModal();
+});
 
+function startQuietSweep() {
+  sweepRequested = true;
   btnSweep.classList.add('armed');
-  sweepLabel.textContent = 'Playing 2.2s Sweep...';
-  clapStatus.textContent = 'Playing Farina (2000) Exponential Sine Sweep (150 Hz to 7.5 kHz) and recording room response...';
-  announce('Playing 2.2 second acoustic sine sweep. Please keep quiet for 3 seconds.');
+  sweepLabel.textContent = 'Stop sound test';
+  clapStatus.textContent = 'Preparing two quiet sweeps (180 Hz–7.5 kHz). Click Stop sound test or press Escape at any time.';
+  announce('Preparing two quiet acoustic sweeps. Press Escape to stop. Keep quiet for about five seconds.');
 
   engine.runExponentialSweep(
     (pct, level) => {
@@ -585,8 +614,9 @@ btnSweep.addEventListener('click', () => {
       if (pct > 0.72) clapStatus.textContent = 'Recording reverberation tail and running FFT deconvolution...';
     },
     (result) => {
+      sweepRequested = false;
       btnSweep.classList.remove('armed');
-      sweepLabel.textContent = 'Measure My Room (2.2s Sweep)';
+      sweepLabel.textContent = 'Measure My Room';
       clapStatus.textContent = 'Farina (2000) ESS sweep complete — exact Room Impulse Response deconvolved via FFT.';
       vuBar.style.width = '0%';
       customRoomPanel.setAttribute('hidden', '');
@@ -601,18 +631,23 @@ btnSweep.addEventListener('click', () => {
       switchTab('audit');
       recomputeAndRender();
     },
-    () => {
+    (err) => {
+      sweepRequested = false;
       btnSweep.classList.remove('armed');
-      sweepLabel.textContent = 'Measure My Room (2.2s Sweep)';
-      clapStatus.textContent = 'Microphone unavailable. Use Enter Address or Room Size on the left.';
+      sweepLabel.textContent = 'Measure My Room';
+      clapStatus.textContent = err?.message || 'Microphone unavailable. Use Enter Address or Room Size on the left.';
     }
   );
-});
+}
 
 presetSelect.addEventListener('change', () => loadPreset(presetSelect.value));
 volSlider.addEventListener('input', () => recomputeAndRender());
 
 btnClap.addEventListener('click', () => {
+  if (sweepRequested) {
+    cancelSweep();
+    return;
+  }
   if (engine.armed || engine.capturing) {
     engine.stopMic();
     btnClap.classList.remove('armed');

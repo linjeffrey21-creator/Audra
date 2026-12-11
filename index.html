@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -125,8 +125,9 @@
         <div class="ka-practice-actions-col">
           <button type="button" class="ka-btn-blue" id="btnSweep">
             <span class="rec-sq" aria-hidden="true"></span>
-            <span id="sweepLabel">Measure My Room (2.2s Sweep)</span>
+            <span id="sweepLabel">Measure My Room</span>
           </button>
+          <p class="sweep-sound-note">Sound test: turn volume down and use speakers, never headphones. A warning appears before playback.</p>
           <button type="button" class="ka-link-btn" id="btnClap">
             <span id="clapLabel">No speakers? Use 1-clap test instead</span>
           </button>
@@ -319,6 +320,7 @@
           Select treatments below to recalculate RT60, Speech Transmission Index, and your ANSI grade live.
         </div>
 
+        <p class="treatment-note">Compare 9 treatment options. New manufacturer-backed options show the modeled amount and absorption source. Prices and installation vary; unpriced items are excluded from the priced subtotal.</p>
         <div class="product-grid" id="treatmentList"></div>
       </section>
 
@@ -423,6 +425,18 @@
     </main>
   </div>
 
-  <script type="module" src="js/app.js?v=13"></script>
+  <dialog id="sweepWarning" aria-labelledby="sweepWarningTitle" aria-describedby="sweepWarningText">
+    <form method="dialog" class="sweep-warning-content">
+      <h2 id="sweepWarningTitle">Before the sound test</h2>
+      <p id="sweepWarningText"><strong>This test plays two rising, high-pitched tones.</strong> Turn your device volume down first. Use speakers, never headphones, and keep your ears away from the speaker.</p>
+      <p>Start low. Your device controls the actual loudness, so Audra cannot guarantee a safe sound level. Stop immediately if the sound is uncomfortable. You can explore example rooms without playing any sound.</p>
+      <label class="sweep-confirmation"><input id="sweepAcknowledged" type="checkbox" /> I've lowered the volume and am using speakers.</label>
+      <div class="sweep-warning-actions">
+        <button class="ka-btn-outline" value="cancel" autofocus>Cancel</button>
+        <button class="ka-btn-blue" id="confirmSweep" value="start" disabled>Start quiet test</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="js/app.js?v=14"></script>
 </body>
 </html>

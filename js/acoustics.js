@@ -85,7 +85,8 @@ export const ROOM_PRESETS = {
   },
 };
 
-// Real Sabine absorption equivalents (Sabins = m² * NRC) with real product photos & verified store links!
+// Equivalent absorption areas at 250, 1000 and 4000 Hz, in m².
+// New sourced examples use band coefficients × the explicitly modeled face area.
 export const TREATMENTS = [
   {
     id: 'rug',
@@ -141,6 +142,50 @@ export const TREATMENTS = [
     url: 'https://www.homedepot.com/s/acoustic%20ceiling%20baffles',
     sabins: [10.0, 18.0, 21.0],
     detail: 'Broadband classroom ANSI S12.60 ceiling treatment',
+  },
+  {
+    id: 'studiofoam_wedges',
+    name: 'Auralex Studiofoam Wedges — 2-inch',
+    brand: 'Auralex · wall absorption',
+    nrc: 'NRC 0.80', cost: 'Quote required',
+    url: 'https://auralex.com/studiofoam-wedges/',
+    sabins: [0.8919, 3.1215, 2.9729],
+    detail: 'A thinner foam option for comparing mid- and high-frequency absorption.',
+    basis: 'Models four 2 × 4 ft panels (2.97 m²). A-mount coefficients at 250 / 1000 / 4000 Hz: 0.30 / 1.05 / 1.00. Equivalent absorption = coefficient × area; mounting and room conditions affect results. This is a modeled amount, not a retail pack.',
+    source: 'https://auralex.com/content/performance/mastertable.pdf',
+  },
+  {
+    id: 'studiofoam_pyramids',
+    name: 'Auralex Studiofoam Pyramids — 4-inch',
+    brand: 'Auralex · deeper wall absorption',
+    nrc: 'NRC 0.95', cost: 'Quote required',
+    url: 'https://auralex.com/studiofoam-pyramid/',
+    sabins: [1.4864, 3.3593, 3.3297],
+    detail: 'Compare a deeper absorber with the same modeled coverage as the wedges.',
+    basis: 'Models four 2 × 4 ft panels (2.97 m²). A-mount coefficients at 250 / 1000 / 4000 Hz: 0.50 / 1.13 / 1.12. Values above 1 are apparent laboratory coefficients, not greater-than-100% energy capture. This is a modeled amount, not a retail pack.',
+    source: 'https://auralex.com/content/performance/mastertable.pdf',
+  },
+  {
+    id: 'max_wall',
+    name: 'Auralex MAX-Wall — movable panels',
+    brand: 'Auralex · portable treatment',
+    nrc: 'NRC 1.05 (A-mount reference)', cost: 'Quote required',
+    url: 'https://auralex.com/shop/absorption/portable/',
+    sabins: [2.5270, 2.6013, 2.5270],
+    detail: 'A movable treatment option where permanent wall changes are impractical.',
+    basis: 'Models four 20 × 48 in panel faces (2.48 m²), using the manufacturer’s A-mount reference coefficients: 1.02 / 1.05 / 1.02 at 250 / 1000 / 4000 Hz. This simplified coverage estimate is not a prediction of a particular freestanding layout or sound isolation.',
+    source: 'https://auralex.com/content/performance/mastertable.pdf',
+  },
+  {
+    id: 'sonoflat',
+    name: 'Auralex SonoFlat — 2-inch panels',
+    brand: 'Auralex · flat wall absorption',
+    nrc: 'NRC 0.95', cost: 'Quote required',
+    url: 'https://auralex.com/shop/absorption/studiofoam/',
+    sabins: [0.6838, 1.6649, 1.6798],
+    detail: 'A flat-profile alternative modeled with a smaller coverage area.',
+    basis: 'Models four 2 × 2 ft panels (1.49 m²). Master-table A-mount coefficients at 250 / 1000 / 4000 Hz: 0.46 / 1.12 / 1.13. Coverage differs from the other examples; compare the amount as well as NRC. This is a modeled amount, not a retail pack.',
+    source: 'https://auralex.com/content/performance/mastertable.pdf',
   },
 ];
 
@@ -497,7 +542,7 @@ export class AudraEngine {
    */
   applySabineRemediation(baseMeasurement, activeTreatmentIds, volumeM3) {
     const V = Math.max(20, volumeM3);
-    let addL = 0, addM = 0, addH = 0, totalCost = 0;
+    let addL = 0, addM = 0, addH = 0, totalCost = 0, unpricedCount = 0;
     const applied = [];
 
     for (const tid of activeTreatmentIds) {
@@ -509,6 +554,7 @@ export class AudraEngine {
       applied.push(tr);
       const num = parseInt(tr.cost.replace(/[^0-9]/g, ''), 10);
       if (!isNaN(num)) totalCost += num;
+      else unpricedCount++;
     }
 
     const sabine = (rtOld, dA) => {
@@ -544,6 +590,7 @@ export class AudraEngine {
       ml,
       appliedTreatments: applied,
       totalCost,
+      unpricedCount,
       deltaRt60: baseMeasurement.rt60_mid - rtM,
       deltaD50: d50 - baseMeasurement.d50_pct,
       deltaSti: sti - baseMeasurement.sti,
@@ -799,6 +846,8 @@ export class AudraEngine {
   }
 
   stopMic() {
+    // Invalidate a pending permission request so cancellation cannot start audio later.
+    this.captureGeneration = (this.captureGeneration || 0) + 1;
     this.armed = false;
     this.capturing = false;
     if (this.scriptNode) {
@@ -966,15 +1015,21 @@ export class AudraEngine {
    */
   async runExponentialSweep(onProgress, onComplete, onError) {
     this.stopMic();
+    const captureGeneration = this.captureGeneration;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AC();
       const sr = this.ctx.sampleRate;
       this.sampleRate = sr;
 
-      this.micStream = await navigator.mediaDevices.getUserMedia({
+      const micStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
+      if (captureGeneration !== this.captureGeneration) {
+        micStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      this.micStream = micStream;
 
       const sweepDur = 1.2;
       const preRoll = 0.25;
@@ -1001,7 +1056,9 @@ export class AudraEngine {
         else if (i > sweepLen - fadeSamples) win = 0.5 * (1 - Math.cos((Math.PI * (sweepLen - 1 - i)) / fadeSamples));
 
         const s = Math.sin(K * (Math.exp(t / L) - 1.0)) * win;
-        sweepData[i] = s * 0.70;
+        // Conservative digital level (~15 dB below the previous 0.70 peak).
+        // Actual sound pressure still depends on system volume and speaker hardware.
+        sweepData[i] = s * 0.12;
         const revIdx = sweepLen - 1 - i;
         invFilter[revIdx] = s * Math.exp(-t / L);
       }
@@ -1113,7 +1170,7 @@ export class AudraEngine {
           const quickCheck = this.schroederMetrics(ir, sr, 0.001);
           if (quickCheck.inrDb < 16.0) {
             if (onError) {
-              onError(new Error(`Sweep signal too quiet (INR ${quickCheck.inrDb.toFixed(0)} dB < 16 dB). Turn speaker volume up (unplug headphones) and try again.`));
+              onError(new Error(`The recording was too quiet to estimate reliably (INR ${quickCheck.inrDb.toFixed(0)} dB < 16 dB). Try a quieter room or move the microphone closer to the speaker. Only increase device volume slightly if comfortable; never use headphones.`));
             }
             return;
           }
@@ -1123,6 +1180,7 @@ export class AudraEngine {
         }
       };
     } catch (err) {
+      if (captureGeneration !== this.captureGeneration) return;
       this.stopMic();
       if (onError) onError(err);
     }
